@@ -1,0 +1,8 @@
+# Python & secrets
+.venv/
+__pycache__/
+*.pyc
+.env
+*.db
+*.parquet
+*.log

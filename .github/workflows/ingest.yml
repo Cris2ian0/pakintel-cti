@@ -1,0 +1,15 @@
+name: PakIntel-CTI Automated Cloud Feed Sync
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+jobs:
+  sync-edge:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Live Cloudflare Edge Ingestion (Zero Laptop Load)
+        run: |
+          curl -fsS -X POST "https://pakintel.aegis-cti.workers.dev/api/sync" \
+            -H "Content-Type: application/json"
