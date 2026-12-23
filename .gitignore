@@ -6,3 +6,8 @@ __pycache__/
 *.db
 *.parquet
 *.log
+
+# Next.js frontend
+frontend/node_modules/
+frontend/.next/
+frontend/out/

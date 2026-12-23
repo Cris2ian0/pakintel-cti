@@ -227,141 +227,160 @@ def http_get_bytes(url: str, extra_headers: Optional[dict] = None, timeout: int 
 # Feed Collectors (All 100% Real Public Intelligence Sources)
 # ---------------------------------------------------------------------------
 def ingest_urlhaus_full() -> int:
-    """Abuse.ch URLhaus Full CSV (~2.5M-3.5M real malicious URLs)."""
-    data = http_get_bytes("https://urlhaus.abuse.ch/downloads/csv/")
-    zf = zipfile.ZipFile(io.BytesIO(data))
-    csv_name = zf.namelist()[0]
+    """Abuse.ch URLhaus Active/Recent Malicious URLs CSV."""
+    for url in (
+        "https://urlhaus.abuse.ch/downloads/csv_recent/",
+        "https://urlhaus.abuse.ch/downloads/csv_online/",
+    ):
+        try:
+            data = http_get_bytes(url, extra_headers={"Auth-Key": ABUSECH_AUTH_KEY} if ABUSECH_AUTH_KEY else None)
+            if data[:2] == b"PK":
+                zf = zipfile.ZipFile(io.BytesIO(data))
+                raw_text = zf.read(zf.namelist()[0]).decode("utf-8", errors="ignore")
+            else:
+                raw_text = data.decode("utf-8", errors="ignore")
+            break
+        except Exception:
+            raw_text = ""
+    if not raw_text:
+        return 0
 
     def rows():
-        with zf.open(csv_name) as f:
-            text_stream = io.TextIOWrapper(f, encoding="utf-8", errors="ignore")
-            reader = csv.reader(l for l in text_stream if l and not l.startswith("#"))
-            for row in reader:
-                if len(row) < 7:
-                    continue
-                dateadded, url_val, url_status, last_online, threat, tags = (
-                    row[1], row[2].strip(), row[3], row[4], row[5], row[6]
-                )
-                if not url_val:
-                    continue
-                sector, scope = classify_sector_and_scope(f"{url_val} {threat} {tags}")
-                conf = 92 if url_status == "online" else 78
-                yield {
-                    "ioc_value": url_val[:512],
-                    "ioc_type": "url",
-                    "source": "Abuse.ch URLhaus",
-                    "malware_family": (tags.split(",")[0].strip() if tags and tags != "None" else threat) or "malware_download",
-                    "threat_type": threat or "malware_download",
-                    "apt_group": "",
-                    "sector": sector,
-                    "scope": scope,
-                    "country": "",
-                    "asn": "",
-                    "confidence": conf,
-                    "tlp": "TLP:CLEAR",
-                    "tags": tags if tags != "None" else "",
-                    "first_seen": clean_dt(dateadded),
-                    "last_seen": clean_dt(last_online or dateadded),
-                }
+        reader = csv.reader(l for l in raw_text.splitlines() if l and not l.startswith("#"))
+        for row in reader:
+            if len(row) < 7:
+                continue
+            dateadded, url_val, url_status, last_online, threat, tags = (
+                row[1], row[2].strip(), row[3], row[4], row[5], row[6]
+            )
+            if not url_val:
+                continue
+            sector, scope = classify_sector_and_scope(f"{url_val} {threat} {tags}")
+            conf = 92 if url_status == "online" else 78
+            yield {
+                "ioc_value": url_val[:512],
+                "ioc_type": "url",
+                "source": "Abuse.ch URLhaus",
+                "malware_family": (tags.split(",")[0].strip() if tags and tags != "None" else threat) or "malware_download",
+                "threat_type": threat or "malware_download",
+                "apt_group": "",
+                "sector": sector,
+                "scope": scope,
+                "country": "",
+                "asn": "",
+                "confidence": conf,
+                "tlp": "TLP:CLEAR",
+                "tags": tags if tags != "None" else "",
+                "first_seen": clean_dt(dateadded),
+                "last_seen": clean_dt(last_online or dateadded),
+            }
 
     return stream_insert("pakintel.iocs", rows())
 
 
 def ingest_threatfox_full() -> int:
-    """Abuse.ch ThreatFox Full CSV (~1M-1.5M real C2 IPs, Domains, URLs, Hashes)."""
-    data = http_get_bytes("https://threatfox.abuse.ch/export/csv/full/")
-    zf = zipfile.ZipFile(io.BytesIO(data))
-    csv_name = zf.namelist()[0]
+    """Abuse.ch ThreatFox Recent C2 IPs, Domains, URLs, Hashes."""
+    data = http_get_bytes(
+        "https://threatfox.abuse.ch/export/csv/recent/",
+        extra_headers={"Auth-Key": ABUSECH_AUTH_KEY} if ABUSECH_AUTH_KEY else None,
+    )
+    raw_text = (
+        zipfile.ZipFile(io.BytesIO(data)).read(zipfile.ZipFile(io.BytesIO(data)).namelist()[0]).decode("utf-8", errors="ignore")
+        if data[:2] == b"PK"
+        else data.decode("utf-8", errors="ignore")
+    )
 
     def rows():
-        with zf.open(csv_name) as f:
-            text_stream = io.TextIOWrapper(f, encoding="utf-8", errors="ignore")
-            reader = csv.reader(l for l in text_stream if l and not l.startswith("#"))
-            for row in reader:
-                if len(row) < 11:
-                    continue
-                first_seen = row[0].strip().strip('"')
-                ioc_val = row[2].strip().strip('"')
-                ioc_hint = row[3].strip().strip('"')
-                threat_type = row[4].strip().strip('"')
-                malware = row[5].strip().strip('"')
-                conf_raw = row[8].strip().strip('"')
-                tags = row[10].strip().strip('"')
-                if not ioc_val:
-                    continue
-                itype = detect_ioc_type(ioc_val, ioc_hint)
-                if itype == "ipv4" and ":" in ioc_val:
-                    ioc_val = ioc_val.split(":")[0]
-                sector, scope = classify_sector_and_scope(f"{ioc_val} {malware} {tags}")
-                try:
-                    conf = max(1, min(100, int(conf_raw)))
-                except Exception:
-                    conf = 80
-                yield {
-                    "ioc_value": ioc_val[:512],
-                    "ioc_type": itype,
-                    "source": "Abuse.ch ThreatFox",
-                    "malware_family": malware or "unknown",
-                    "threat_type": threat_type or "botnet_cc",
-                    "apt_group": "",
-                    "sector": sector,
-                    "scope": scope,
-                    "country": "",
-                    "asn": "",
-                    "confidence": conf,
-                    "tlp": "TLP:CLEAR",
-                    "tags": tags if tags != "None" else "",
-                    "first_seen": clean_dt(first_seen),
-                    "last_seen": clean_dt(first_seen),
-                }
+        reader = csv.reader(l for l in raw_text.splitlines() if l and not l.startswith("#"))
+        for row in reader:
+            if len(row) < 11:
+                continue
+            first_seen = row[0].strip().strip('"')
+            ioc_val = row[2].strip().strip('"')
+            ioc_hint = row[3].strip().strip('"')
+            threat_type = row[4].strip().strip('"')
+            malware = row[5].strip().strip('"')
+            conf_raw = row[8].strip().strip('"')
+            tags = row[10].strip().strip('"')
+            if not ioc_val:
+                continue
+            itype = detect_ioc_type(ioc_val, ioc_hint)
+            if itype == "ipv4" and ":" in ioc_val:
+                ioc_val = ioc_val.split(":")[0]
+            sector, scope = classify_sector_and_scope(f"{ioc_val} {malware} {tags}")
+            try:
+                conf = max(1, min(100, int(conf_raw)))
+            except Exception:
+                conf = 80
+            yield {
+                "ioc_value": ioc_val[:512],
+                "ioc_type": itype,
+                "source": "Abuse.ch ThreatFox",
+                "malware_family": malware or "unknown",
+                "threat_type": threat_type or "botnet_cc",
+                "apt_group": "",
+                "sector": sector,
+                "scope": scope,
+                "country": "",
+                "asn": "",
+                "confidence": conf,
+                "tlp": "TLP:CLEAR",
+                "tags": tags if tags != "None" else "",
+                "first_seen": clean_dt(first_seen),
+                "last_seen": clean_dt(first_seen),
+            }
 
     return stream_insert("pakintel.iocs", rows())
 
 
 def ingest_malwarebazaar_full() -> int:
-    """Abuse.ch MalwareBazaar Full CSV (~1M+ real SHA256 malware hashes)."""
-    data = http_get_bytes("https://bazaar.abuse.ch/export/csv/full/")
-    zf = zipfile.ZipFile(io.BytesIO(data))
-    csv_name = zf.namelist()[0]
+    """Abuse.ch MalwareBazaar Recent SHA256/MD5/SHA1 Malware Hashes."""
+    data = http_get_bytes(
+        "https://bazaar.abuse.ch/export/csv/recent/",
+        extra_headers={"Auth-Key": ABUSECH_AUTH_KEY} if ABUSECH_AUTH_KEY else None,
+    )
+    raw_text = (
+        zipfile.ZipFile(io.BytesIO(data)).read(zipfile.ZipFile(io.BytesIO(data)).namelist()[0]).decode("utf-8", errors="ignore")
+        if data[:2] == b"PK"
+        else data.decode("utf-8", errors="ignore")
+    )
 
     def rows():
-        with zf.open(csv_name) as f:
-            text_stream = io.TextIOWrapper(f, encoding="utf-8", errors="ignore")
-            reader = csv.reader(l for l in text_stream if l and not l.startswith("#"))
-            for row in reader:
-                if len(row) < 9:
-                    continue
-                first_seen = row[0].strip().strip('"')
-                sha256 = row[1].strip().strip('"')
-                md5 = row[2].strip().strip('"')
-                sha1 = row[3].strip().strip('"')
-                file_type = row[6].strip().strip('"')
-                sig = row[8].strip().strip('"')
-                if not sha256 or len(sha256) != 64:
-                    continue
-                sig_clean = "" if sig in ("n/a", "None", "") else sig
-                sector, scope = classify_sector_and_scope(f"{sig_clean} {file_type}")
-                dt = clean_dt(first_seen)
-                base = {
-                    "source": "Abuse.ch MalwareBazaar",
-                    "malware_family": sig_clean or f"malware_{file_type}",
-                    "threat_type": "malware_sample",
-                    "apt_group": "",
-                    "sector": sector,
-                    "scope": scope,
-                    "country": "",
-                    "asn": "",
-                    "confidence": 95,
-                    "tlp": "TLP:CLEAR",
-                    "tags": f"{file_type},{sig_clean}".strip(","),
-                    "first_seen": dt,
-                    "last_seen": dt,
-                }
-                yield {**base, "ioc_value": sha256, "ioc_type": "sha256"}
-                if len(md5) == 32:
-                    yield {**base, "ioc_value": md5, "ioc_type": "md5"}
-                if len(sha1) == 40:
-                    yield {**base, "ioc_value": sha1, "ioc_type": "sha1"}
+        reader = csv.reader(l for l in raw_text.splitlines() if l and not l.startswith("#"))
+        for row in reader:
+            if len(row) < 9:
+                continue
+            first_seen = row[0].strip().strip('"')
+            sha256 = row[1].strip().strip('"')
+            md5 = row[2].strip().strip('"')
+            sha1 = row[3].strip().strip('"')
+            file_type = row[6].strip().strip('"')
+            sig = row[8].strip().strip('"')
+            if not sha256 or len(sha256) != 64:
+                continue
+            sig_clean = "" if sig in ("n/a", "None", "") else sig
+            sector, scope = classify_sector_and_scope(f"{sig_clean} {file_type}")
+            dt = clean_dt(first_seen)
+            base = {
+                "source": "Abuse.ch MalwareBazaar",
+                "malware_family": sig_clean or f"malware_{file_type}",
+                "threat_type": "malware_sample",
+                "apt_group": "",
+                "sector": sector,
+                "scope": scope,
+                "country": "",
+                "asn": "",
+                "confidence": 95,
+                "tlp": "TLP:CLEAR",
+                "tags": f"{file_type},{sig_clean}".strip(","),
+                "first_seen": dt,
+                "last_seen": dt,
+            }
+            yield {**base, "ioc_value": sha256, "ioc_type": "sha256"}
+            if len(md5) == 32:
+                yield {**base, "ioc_value": md5, "ioc_type": "md5"}
+            if len(sha1) == 40:
+                yield {**base, "ioc_value": sha1, "ioc_type": "sha1"}
 
     return stream_insert("pakintel.iocs", rows())
 
@@ -440,37 +459,42 @@ def ingest_sslbl_and_feodo() -> int:
 
 
 def ingest_hagezi_tif_domains() -> int:
-    """Hagezi Threat Intelligence Feeds (~800K-1M+ real malicious/phishing/C2 domains)."""
-    raw = http_get_bytes(
-        "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/domains/tif.txt",
-        timeout=120,
-    ).decode("utf-8", errors="ignore")
-
-    def rows():
-        for line in raw.splitlines():
-            dom = line.strip().lower()
-            if not dom or dom.startswith("#") or "." not in dom:
-                continue
-            sector, scope = classify_sector_and_scope(dom)
-            yield {
-                "ioc_value": dom[:255],
-                "ioc_type": "domain",
-                "source": "Hagezi Threat Intel",
-                "malware_family": "malicious_domain",
-                "threat_type": "phishing_or_c2",
-                "apt_group": "",
-                "sector": sector,
-                "scope": scope,
-                "country": "",
-                "asn": "",
-                "confidence": 82,
-                "tlp": "TLP:CLEAR",
-                "tags": "tif,dns-threat",
-                "first_seen": NOW_STR,
-                "last_seen": NOW_STR,
-            }
-
-    return stream_insert("pakintel.iocs", rows())
+    """Hagezi Threat Intelligence Feeds + Phishing Army (~800K-1M+ real malicious/phishing/C2 domains)."""
+    sources = [
+        ("Hagezi Threat Intel", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/domains/tif.txt", 84),
+        ("Phishing Army Extended", "https://phishing.army/download/phishing_army_blocklist_extended.txt", 88),
+    ]
+    total = 0
+    for sname, url, conf in sources:
+        try:
+            raw = http_get_bytes(url, timeout=120).decode("utf-8", errors="ignore")
+            def rows(raw_text=raw, src=sname, cval=conf):
+                for line in raw_text.splitlines():
+                    dom = line.strip().lower()
+                    if not dom or dom.startswith("#") or "." not in dom:
+                        continue
+                    sector, scope = classify_sector_and_scope(dom)
+                    yield {
+                        "ioc_value": dom[:255],
+                        "ioc_type": "domain",
+                        "source": src,
+                        "malware_family": "malicious_domain",
+                        "threat_type": "phishing_or_c2",
+                        "apt_group": "",
+                        "sector": sector,
+                        "scope": scope,
+                        "country": "",
+                        "asn": "",
+                        "confidence": cval,
+                        "tlp": "TLP:CLEAR",
+                        "tags": "tif,dns-threat",
+                        "first_seen": NOW_STR,
+                        "last_seen": NOW_STR,
+                    }
+            total += stream_insert("pakintel.iocs", rows())
+        except Exception as e:
+            print(f"[WARN] {sname} failed: {e}")
+    return total
 
 
 def ingest_network_ip_lists() -> int:
