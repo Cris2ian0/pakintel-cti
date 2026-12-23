@@ -140,6 +140,7 @@ export default function PakIntelApp() {
       setHealth(h);
       setStats(s);
     } catch (e: any) {
+      setStats(null);
       setStatsError(e.message || "Failed to connect to FastAPI backend");
     }
   }, [scope]);
@@ -484,16 +485,16 @@ export default function PakIntelApp() {
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className={`p-4 rounded-lg border ${card}`}>
-                  <div className="text-xs text-slate-400 uppercase tracking-wider">ClickHouse Warehouse IOCs</div>
+                  <div className="text-xs text-slate-400 uppercase tracking-wider">Distinct IOC candidates</div>
                   <div className="text-3xl font-display font-bold tabular-nums mt-1.5 text-teal-400">
-                    {(stats?.total_iocs ?? 0).toLocaleString()}
+                    {stats?.scope === scope ? stats.distinct_candidates?.toLocaleString() ?? "Count pending" : "Checking…"}
                   </div>
-                  <div className="text-xs text-slate-400 mt-1">Deduplicated multi-type local archive</div>
+                  <div className="text-xs text-slate-400 mt-1">Unique by type and value · CVEs excluded</div>
                 </div>
                 <div className={`p-4 rounded-lg border ${card}`}>
-                  <div className="text-xs text-slate-400 uppercase tracking-wider">Federated Live Mesh Reach</div>
-                  <div className="text-3xl font-display font-bold tabular-nums mt-1.5">5.0B+</div>
-                  <div className="text-xs text-slate-400 mt-1">VT + Shodan 4.3B IPv4 + OTX + IPinfo</div>
+                  <div className="text-xs text-slate-400 uppercase tracking-wider">{scope === "all" ? "Remaining to 5 million" : "Stored rows in scope"}</div>
+                  <div className="text-3xl font-display font-bold tabular-nums mt-1.5">{stats?.scope === scope ? (scope === "all" ? stats.candidate_gap : stats.stored_rows)?.toLocaleString() ?? "Count pending" : "Checking…"}</div>
+                  <div className="text-xs text-slate-400 mt-1">Inventory size does not establish threat accuracy.</div>
                 </div>
                 <div className={`p-4 rounded-lg border ${card}`}>
                   <div className="text-xs text-slate-400 uppercase tracking-wider">MITRE ATT&CK APT Groups</div>
@@ -515,7 +516,7 @@ export default function PakIntelApp() {
                 {/* 12 IOC Types Distribution */}
                 <div className={`p-5 rounded-lg border ${card}`}>
                   <h2 className="font-display font-semibold text-sm uppercase tracking-wider text-slate-400 mb-4">
-                    Warehouse Coverage by IOC Type (All 12 Types)
+                    Distinct values by type · CVEs tracked separately
                   </h2>
                   <div className="space-y-2.5">
                     {(stats?.by_type || []).map((row: any) => {
@@ -541,7 +542,7 @@ export default function PakIntelApp() {
                 {/* 12 Industry Sectors Threat Pressure */}
                 <div className={`p-5 rounded-lg border ${card}`}>
                   <h2 className="font-display font-semibold text-sm uppercase tracking-wider text-slate-400 mb-4">
-                    12-Sector Threat Pressure ({scope.toUpperCase()})
+                    Stored rows by assigned sector ({scope.toUpperCase()})
                   </h2>
                   <div className="grid grid-cols-2 gap-2.5">
                     {(stats?.by_sector || []).map((row: any) => (
@@ -590,12 +591,14 @@ export default function PakIntelApp() {
                           <td className="py-2 pr-4">
                             <span
                               className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
-                                f.status === "SUCCESS"
+                                f.status === "SUCCESS" && Number(f.records_loaded) === 0
+                                  ? "bg-amber-500/15 text-amber-400"
+                                  : f.status === "SUCCESS"
                                   ? "bg-emerald-500/15 text-emerald-400"
                                   : "bg-red-500/15 text-red-400"
                               }`}
                             >
-                              {f.status}
+                              {f.status === "SUCCESS" && Number(f.records_loaded) === 0 ? "NO NEW ROWS" : f.status}
                             </span>
                           </td>
                           <td className="py-2 font-mono text-slate-400">{f.run_at}</td>
@@ -709,7 +712,7 @@ export default function PakIntelApp() {
                             <td className="p-3 truncate max-w-[180px]">{r.malware_family || r.threat_type}</td>
                             <td className="p-3">{r.sector}</td>
                             <td className="p-3 uppercase font-mono text-[11px]">{r.scope}</td>
-                            <td className="p-3 font-mono font-semibold tabular-nums">{r.confidence}%</td>
+                            <td className="p-3 font-mono font-semibold tabular-nums">{r.confidence == null ? "Unscored" : r.confidence + " / 100"}</td>
                             <td className="p-3 text-slate-400">{r.source}</td>
                           </tr>
                         ))
@@ -746,7 +749,7 @@ export default function PakIntelApp() {
           {activeMod === "lookup" && (
             <div className={`p-6 rounded-lg border max-w-3xl space-y-4 ${card}`}>
               <h2 className="font-display text-lg font-semibold">
-                Federated Billion-Scale Zero-N/A IOC Lookup
+                Indicator evidence
               </h2>
               <p className="text-sm text-slate-400">
                 Inspect any IPv4, IPv6, domain, URL, SHA-256, MD5, SHA-1, CVE, email, or crypto wallet across ClickHouse, DNS, Shodan InternetDB (4.3B IPv4), IPinfo/ipwho.is GeoIP, AbuseIPDB, GreyNoise, VirusTotal v3, AlienVault OTX, and ICANN RDAP with 24-hour Upstash Redis caching.
@@ -844,7 +847,7 @@ export default function PakIntelApp() {
                                 <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-400">UNLISTED</span>
                               )}
                             </td>
-                            <td className="py-2 pr-4 font-mono">{r.confidence}%</td>
+                            <td className="py-2 pr-4 font-mono">{r.matched_in_warehouse && r.confidence != null ? r.confidence + " / 100" : "Unscored"}</td>
                             <td className="py-2 text-slate-400">{r.source}</td>
                           </tr>
                         ))}
@@ -974,7 +977,7 @@ export default function PakIntelApp() {
                               <td className="py-2 pr-4 font-mono text-teal-400 max-w-md truncate">{r.ioc_value}</td>
                               <td className="py-2 pr-4 font-mono uppercase">{r.ioc_type}</td>
                               <td className="py-2 pr-4">{r.malware_family}</td>
-                              <td className="py-2 pr-4 font-mono">{r.confidence}%</td>
+                              <td className="py-2 pr-4 font-mono">{r.confidence == null ? "Unscored" : r.confidence + " / 100"}</td>
                               <td className="py-2 text-slate-400">{r.source}</td>
                             </tr>
                           ))}
@@ -1335,7 +1338,7 @@ export default function PakIntelApp() {
         </main>
       </div>
 
-      {/* Zero-N/A Slide-Over Forensic Dossier Drawer */}
+      {/* Evidence review Forensic Dossier Drawer */}
       <DossierDrawer
         dossier={dossier}
         loading={dossierLoading}

@@ -44,7 +44,7 @@ export function DossierDrawer({
     if (verdict.includes("CRITICAL")) return "bg-red-500/15 text-red-400 border-red-500/40";
     if (verdict.includes("HIGH")) return "bg-amber-500/15 text-amber-400 border-amber-500/40";
     if (verdict.includes("MEDIUM")) return "bg-yellow-500/15 text-yellow-300 border-yellow-500/40";
-    return "bg-emerald-500/15 text-emerald-400 border-emerald-500/40";
+    return "bg-slate-700 text-slate-200 border-slate-500";
   };
 
   return (
@@ -53,7 +53,7 @@ export function DossierDrawer({
         <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-4">
           <div className="min-w-0">
             <div className="text-xs uppercase tracking-wider text-teal-400 font-semibold">
-              9-Source Zero-N/A Forensic IOC Dossier
+              Indicator evidence and sources
             </div>
             <h2 className="font-mono text-base font-semibold text-white break-all mt-1">
               {dossier?.ioc_value || "Querying federated intelligence mesh..."}
@@ -98,19 +98,19 @@ export function DossierDrawer({
             {/* Verdict & Score Strip */}
             <div className="grid grid-cols-3 gap-3">
               <div className="p-3.5 rounded-lg bg-slate-900 border border-slate-800">
-                <div className="text-xs text-slate-400">Deterministic Risk</div>
+                <div className="text-xs text-slate-400">Heuristic score</div>
                 <div className="mt-1 flex items-baseline gap-2">
                   <span className="text-2xl font-display font-bold tabular-nums text-white">
-                    {dossier.risk_score}
+                    {dossier.risk_score > 0 ? dossier.risk_score : "Unscored"}
                   </span>
-                  <span className="text-xs text-slate-400">/ 100</span>
+                  <span className="text-xs text-slate-400">{dossier.risk_score > 0 ? "/ 100" : ""}</span>
                 </div>
               </div>
               <div className="p-3.5 rounded-lg bg-slate-900 border border-slate-800">
                 <div className="text-xs text-slate-400">Verdict & Type</div>
                 <div className="mt-1.5 flex items-center gap-2 flex-wrap">
                   <span className={`px-2 py-0.5 text-xs font-semibold rounded border ${badgeClass(dossier.verdict)}`}>
-                    {dossier.verdict}
+                    {dossier.risk_score > 0 ? dossier.verdict.replace("LOW / BENIGN","LOW SIGNAL") : "INCONCLUSIVE"}
                   </span>
                   <span className="px-2 py-0.5 text-xs font-mono uppercase rounded bg-slate-800 text-slate-300">
                     {dossier.ioc_type}
@@ -131,12 +131,12 @@ export function DossierDrawer({
             {/* Key Evidence Reasons */}
             <div className="p-4 rounded-lg bg-slate-900/70 border border-slate-800">
               <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2 flex items-center gap-1.5">
-                {dossier.risk_score >= 50 ? <ShieldAlert className="w-3.5 h-3.5 text-amber-400" /> : <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />}
+                {dossier.risk_score >= 50 ? <ShieldAlert className="w-3.5 h-3.5 text-amber-400" /> : null}
                 Analyst Triage Reasoning
               </div>
               <ul className="space-y-1 text-sm text-slate-200 list-disc pl-4">
                 {dossier.reasons.map((r, i) => (
-                  <li key={i}>{r}</li>
+                  <li key={i}>{r.startsWith("No active malicious detections observed") ? "Coverage uncertain. No conclusion about safety." : r}</li>
                 ))}
               </ul>
             </div>

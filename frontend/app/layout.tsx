@@ -4,7 +4,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "PakIntel-CTI | Enterprise Cyber Threat Intelligence Platform",
   description:
-    "Multi-Million ClickHouse IOC Warehouse, 9-Source Zero-N/A Federated Enrichment, MITRE ATT&CK APT Tracking, 12-Sector Pakistan & Global Intelligence, and PKCERT/CISA Advisory Studio.",
+    "Multi-Million ClickHouse IOC Warehouse, Indicator evidence review, MITRE ATT&CK APT Tracking, 12-Sector Pakistan & Global Intelligence, and PKCERT/CISA Advisory Studio.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

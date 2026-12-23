@@ -338,7 +338,7 @@ async def _query_rdap(client: httpx.AsyncClient, target: str, is_ip: bool) -> Di
 async def enrich_ioc(raw_value: str, force_refresh: bool = False) -> Dict[str, Any]:
     value = raw_value.strip()
     itype = detect_ioc_type(value)
-    cache_key = f"pakintel:enrich:v2:{itype}:{hashlib.sha256(value.encode()).hexdigest()[:24]}"
+    cache_key = f"pakintel:enrich:v3:{itype}:{hashlib.sha256(value.encode()).hexdigest()[:24]}"
 
     if not force_refresh:
         cached = await cache_get_json(cache_key)
@@ -426,7 +426,7 @@ async def enrich_ioc(raw_value: str, force_refresh: bool = False) -> Dict[str, A
         score = min(score, 10)
         reasons.insert(0, f"Verified known benign/RIOT/NSRL artifact ({circl.get('file_name', 'Infrastructure')}) — blocking suppressed")
 
-    verdict = "CRITICAL" if score >= 85 else "HIGH" if score >= 65 else "MEDIUM" if score >= 35 else "LOW / BENIGN"
+    verdict = "CRITICAL" if score >= 85 else "HIGH" if score >= 65 else "MEDIUM" if score >= 35 else "LOW SIGNAL" if score > 0 else "INCONCLUSIVE"
 
     dossier = {
         "ioc_value": value,
@@ -436,7 +436,7 @@ async def enrich_ioc(raw_value: str, force_refresh: bool = False) -> Dict[str, A
         "risk_score": score,
         "verdict": verdict,
         "false_positive_guard": fp_guard,
-        "reasons": reasons or ["No active malicious detections observed across 9 federated sources"],
+        "reasons": reasons or ["No scored evidence returned. Source coverage may be incomplete. This does not establish safety."],
         "warehouse_match": local_hit,
         "dns": dns_records,
         "geoip": geoip,

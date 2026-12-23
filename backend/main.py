@@ -1,5 +1,7 @@
 import json
 import uuid
+from quality import inventory_sql, summarize
+from config import CLICKHOUSE_PASSWORD, CLICKHOUSE_URL
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -17,7 +19,7 @@ from pdf_generator import generate_advisory_pdf
 app = FastAPI(
     title="PakIntel-CTI Enterprise Intelligence API",
     version="2.0.0",
-    description="Multi-Million ClickHouse Warehouse + Upstash Redis + 9-Source Zero-N/A Federated CTI Engine",
+    description="PakIntel advisory and inventory reporting",
 )
 
 app.add_middleware(
@@ -79,14 +81,16 @@ async def health():
 
 @app.get("/api/stats")
 async def stats(scope: str = Query("all", pattern="^(all|global|pakistan)$")):
-    ckey = f"pakintel:stats:v2:{scope}"
+    if not CLICKHOUSE_URL or not CLICKHOUSE_PASSWORD:
+        raise HTTPException(503, "Warehouse is not configured")
+    ckey = f"pakintel:stats:v3:{scope}"
     cached = await cache_get_json(ckey)
     if cached:
         return cached
 
     where = "" if scope == "all" else f"WHERE scope = {sql_quote(scope)}"
-    total_res = await ch_query_json(f"SELECT count() AS c FROM pakintel.iocs {where}")
-    by_type = await ch_query_json(f"SELECT ioc_type, count() AS c FROM pakintel.iocs {where} GROUP BY ioc_type ORDER BY c DESC")
+    by_type = await ch_query_json(inventory_sql(where))
+    inventory = summarize(by_type)
     by_sector = await ch_query_json(f"SELECT sector, count() AS c FROM pakintel.iocs {where} GROUP BY sector ORDER BY c DESC")
     by_source = await ch_query_json(f"SELECT source, count() AS c FROM pakintel.iocs {where} GROUP BY source ORDER BY c DESC LIMIT 12")
     by_scope = await ch_query_json("SELECT scope, count() AS c FROM pakintel.iocs GROUP BY scope")
@@ -97,12 +101,14 @@ async def stats(scope: str = Query("all", pattern="^(all|global|pakistan)$")):
 
     data = {
         "scope": scope,
-        "total_iocs": int(total_res[0]["c"]) if total_res else 0,
-        "federated_reach_label": "5.0B+ (ClickHouse + VT + Shodan InternetDB + OTX + IPinfo)",
+        **inventory,
+        "total_iocs": inventory["distinct_candidates"],
+        "counted_at": datetime.now(timezone.utc).isoformat(),
         "apt_groups_count": int(apt_cnt[0]["c"]) if apt_cnt else 0,
         "cves_count": int(cve_cnt[0]["c"]) if cve_cnt else 0,
         "advisories_count": int(adv_cnt[0]["c"]) if adv_cnt else 0,
-        "by_type": [{"type": r["ioc_type"], "count": int(r["c"])} for r in by_type],
+        "by_type": [{"type": r["ioc_type"], "count": int(r["distinct_values"]),
+                     "stored": int(r["stored"])} for r in by_type],
         "by_sector": [{"sector": r["sector"], "count": int(r["c"])} for r in by_sector],
         "by_source": [{"source": r["source"], "count": int(r["c"])} for r in by_source],
         "by_scope": [{"scope": r["scope"], "count": int(r["c"])} for r in by_scope],
@@ -159,6 +165,8 @@ async def api_enrich(indicator: str = Query(..., min_length=2), refresh: bool = 
 
 @app.post("/api/bulk-triage")
 async def bulk_triage(req: BulkTriageRequest):
+    if not CLICKHOUSE_URL or not CLICKHOUSE_PASSWORD:
+        raise HTTPException(503, "Warehouse is not configured")
     extracted = extract_iocs_from_text(req.raw_text, limit=500)
     if not extracted:
         return {"extracted_count": 0, "matched_count": 0, "results": []}
@@ -178,13 +186,13 @@ async def bulk_triage(req: BulkTriageRequest):
             "ioc_value": val,
             "ioc_type": itype,
             "matched_in_warehouse": bool(m),
-            "confidence": int(m["confidence"]) if m else 0,
+            "confidence": int(m["confidence"]) if m and m.get("confidence") is not None else None,
             "source": m["source"] if m else "Not in Local Warehouse (Click to Live Enrich)",
             "malware_family": m["malware_family"] if m else "Unlisted",
             "sector": m["sector"] if m else "Unclassified",
         })
 
-    results.sort(key=lambda x: x["confidence"], reverse=True)
+    results.sort(key=lambda x: x["confidence"] if x["confidence"] is not None else -1, reverse=True)
     return {
         "extracted_count": len(extracted),
         "matched_count": len(hit_map),
