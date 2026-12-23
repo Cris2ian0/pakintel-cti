@@ -503,6 +503,8 @@ def ingest_network_ip_lists() -> int:
         ("FireHOL Level 1", "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset", "ipv4", "malicious_ip", 88),
         ("FireHOL Level 2", "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level2.netset", "ipv4", "bruteforce_attack", 84),
         ("FireHOL Level 3", "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level3.netset", "ipv4", "scanner_or_abuse", 78),
+        ("Spamhaus DROP", "https://www.spamhaus.org/drop/drop.txt", "ipv4", "hijacked_netblock", 94),
+        ("EmergingThreats Compromised", "https://rules.emergingthreats.net/blockrules/compromised-ips.txt", "ipv4", "compromised_host", 87),
         ("CINSscore Badguys", "https://cinsscore.com/list/ci-badguys.txt", "ipv4", "active_attacker", 85),
         ("Blocklist.de All", "https://lists.blocklist.de/lists/all.txt", "ipv4", "ssh_web_attack", 82),
         ("OpenPhish", "https://openphish.com/feed.txt", "url", "phishing", 94),

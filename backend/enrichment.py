@@ -283,6 +283,25 @@ async def _query_otx(client: httpx.AsyncClient, value: str, itype: str) -> Dict[
     return {"status": "unavailable", "pulse_count": 0, "pulses": []}
 
 
+async def _query_circl_hashlookup(client: httpx.AsyncClient, value: str, itype: str) -> Dict[str, Any]:
+    """100% Free, Zero-Key CIRCL Hashlookup (300M+ NSRL/OS known-good hashes — prevents file hash false positives)."""
+    if itype not in ("sha256", "md5", "sha1"):
+        return {"status": "non_hash_indicator", "known_good": False, "file_name": "Not Applicable"}
+    try:
+        r = await client.get(f"https://hashlookup.circl.lu/lookup/{itype}/{value}", timeout=6.0)
+        if r.status_code == 200:
+            d = r.json()
+            return {
+                "status": "known_good_benign",
+                "known_good": True,
+                "file_name": d.get("FileName") or d.get("ProductName") or "Verified Known-Good OS/Software File",
+                "source": d.get("source") or "CIRCL NSRL",
+            }
+        return {"status": "not_in_known_good_corpus", "known_good": False, "file_name": "Unknown / Unverified Binary"}
+    except Exception:
+        return {"status": "unavailable", "known_good": False, "file_name": "Unavailable"}
+
+
 async def _query_rdap(client: httpx.AsyncClient, target: str, is_ip: bool) -> Dict[str, Any]:
     url = f"https://rdap.org/ip/{target}" if is_ip else f"https://rdap.org/domain/{target}"
     try:
@@ -358,6 +377,7 @@ async def enrich_ioc(raw_value: str, force_refresh: bool = False) -> Dict[str, A
         tasks: Dict[str, Any] = {
             "vt": _query_virustotal(client, value, itype),
             "otx": _query_otx(client, value, itype),
+            "circl": _query_circl_hashlookup(client, value, itype),
         }
         if ip_target:
             tasks["geoip"] = _query_geoip(client, ip_target)
@@ -379,6 +399,7 @@ async def enrich_ioc(raw_value: str, force_refresh: bool = False) -> Dict[str, A
     abuseipdb = res_map.get("abuseipdb", {"status": "non_ip_indicator", "abuse_score": 0, "total_reports": 0, "isp": "Not Applicable", "usage_type": "Not Applicable"})
     greynoise = res_map.get("greynoise", {"status": "non_ip_indicator", "noise": False, "riot": False, "classification": "not_applicable", "name": "Not Applicable"})
     rdap = res_map.get("rdap", {"status": "non_network_indicator", "registrar_or_network": "Not Applicable", "registration_date": "Not Applicable", "handle": "None"})
+    circl = res_map.get("circl", {"status": "non_hash_indicator", "known_good": False, "file_name": "Not Applicable"})
 
     # 3. Deterministic Risk & False-Positive Guard Scoring (0-100)
     score = 0
@@ -400,10 +421,10 @@ async def enrich_ioc(raw_value: str, force_refresh: bool = False) -> Dict[str, A
         reasons.append(f"Shodan InternetDB exposes {len(shodan['cves'])} unpatched CVEs")
 
     fp_guard = "Clear"
-    if (ip_target in KNOWN_BENIGN_IPS) or (domain_target in KNOWN_BENIGN_DOMAINS) or greynoise.get("riot"):
-        fp_guard = "Protected Benign Infrastructure (False-Positive Guard Active)"
+    if (ip_target in KNOWN_BENIGN_IPS) or (domain_target in KNOWN_BENIGN_DOMAINS) or greynoise.get("riot") or circl.get("known_good"):
+        fp_guard = "Protected Benign / Known-Good Artifact (False-Positive Guard Active)"
         score = min(score, 10)
-        reasons.insert(0, "Verified known benign/RIOT infrastructure — blocking suppressed")
+        reasons.insert(0, f"Verified known benign/RIOT/NSRL artifact ({circl.get('file_name', 'Infrastructure')}) — blocking suppressed")
 
     verdict = "CRITICAL" if score >= 85 else "HIGH" if score >= 65 else "MEDIUM" if score >= 35 else "LOW / BENIGN"
 
@@ -425,6 +446,7 @@ async def enrich_ioc(raw_value: str, force_refresh: bool = False) -> Dict[str, A
         "virustotal": vt,
         "otx": otx,
         "rdap": rdap,
+        "circl_hashlookup": circl,
         "enriched_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
         "cache_hit": False,
     }
