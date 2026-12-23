@@ -1,0 +1,45 @@
+name: Read-only inventory totals
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  count:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check dashboard math
+        working-directory: backend
+        run: python -m unittest test_quality
+      - name: Count stored rows and distinct candidates
+        working-directory: backend
+        env:
+          CH_URL: ${{ secrets.CLICKHOUSE_URL }}
+          CH_USER: ${{ secrets.CLICKHOUSE_USER }}
+          CH_PASSWORD: ${{ secrets.CLICKHOUSE_PASSWORD }}
+        run: |
+          python - <<'PY'
+          import os, json, base64, http.client, urllib.parse
+          from quality import inventory_sql, summarize, TYPES
+          url = urllib.parse.urlsplit(os.environ["CH_URL"])
+          if url.scheme != "https" or not url.hostname.endswith(".clickhouse.cloud"):
+              raise SystemExit("Expected a ClickHouse Cloud HTTPS endpoint")
+          auth = (os.environ["CH_USER"] or "default") + ":" + os.environ["CH_PASSWORD"]
+          try:
+              conn = http.client.HTTPSConnection(url.hostname, url.port or 8443, timeout=100)
+              conn.request("POST", "/?readonly=1", inventory_sql()+" FORMAT JSON",
+                           {"Authorization":"Basic "+base64.b64encode(auth.encode()).decode()})
+              res = conn.getresponse()
+              if res.status != 200:
+                  raise SystemExit("Count failed with HTTP "+str(res.status))
+              rows = json.load(res)["data"]
+          except Exception:
+              raise SystemExit("Count unavailable. Check database configuration and service status.")
+          print("INVENTORY", json.dumps(summarize(rows)))
+          for row in rows:
+              if row['ioc_type'] in TYPES | {'cve'}:
+                  print("CATEGORY", row['ioc_type'], int(row['stored']), int(row['distinct_values']))
+          PY
