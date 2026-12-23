@@ -1,15 +1,39 @@
-name: PakIntel-CTI Automated Cloud Feed Sync
+name: PakIntel-CTI Multi-Million Cloud Bulk Ingestor
 
 on:
   schedule:
-    - cron: "0 */6 * * *"
+    - cron: '0 */6 * * *'
   workflow_dispatch:
+    inputs:
+      virusshare_start:
+        description: 'VirusShare starting archive index (e.g. 0, 15, 30)'
+        required: false
+        default: '0'
+      virusshare_count:
+        description: 'Number of VirusShare 65K-hash files to stream (e.g. 15 = ~1M hashes)'
+        required: false
+        default: '15'
 
 jobs:
-  sync-edge:
+  ingest-clickhouse:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
-      - name: Trigger Live Cloudflare Edge Ingestion (Zero Laptop Load)
-        run: |
-          curl -fsS -X POST "https://pakintel.aegis-cti.workers.dev/api/sync" \
-            -H "Content-Type: application/json"
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run Streaming ClickHouse Multi-Million Bulk Ingestor
+        env:
+          CLICKHOUSE_URL: ${{ secrets.CLICKHOUSE_URL }}
+          CLICKHOUSE_USER: ${{ secrets.CLICKHOUSE_USER }}
+          CLICKHOUSE_PASSWORD: ${{ secrets.CLICKHOUSE_PASSWORD }}
+          OTX_API_KEY: ${{ secrets.OTX_API_KEY }}
+          ABUSECH_AUTH_KEY: ${{ secrets.ABUSECH_AUTH_KEY }}
+          VIRUSSHARE_START: ${{ github.event.inputs.virusshare_start || '0' }}
+          VIRUSSHARE_COUNT: ${{ github.event.inputs.virusshare_count || '15' }}
+        run: python3 ingestor/bulk_clickhouse.py
