@@ -1,0 +1,26 @@
+name: Verify & Build Next.js Enterprise Frontend
+
+on:
+  push:
+    paths:
+      - 'frontend/**'
+  workflow_dispatch:
+
+jobs:
+  build-frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - name: Upload Static Site Artifact (Cloudflare Pages Ready)
+        uses: actions/upload-artifact@v4
+        with:
+          name: pakintel-frontend-out
+          path: frontend/out
