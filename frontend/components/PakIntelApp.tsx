@@ -747,48 +747,103 @@ export default function PakIntelApp() {
 
           {/* MODULE 3: LIVE 9-SOURCE LOOKUP */}
           {activeMod === "lookup" && (
-            <div className={`p-6 rounded-lg border max-w-3xl space-y-4 ${card}`}>
-              <h2 className="font-display text-lg font-semibold">
-                Indicator evidence
-              </h2>
-              <p className="text-sm text-slate-400">
-                Inspect any IPv4, IPv6, domain, URL, SHA-256, MD5, SHA-1, CVE, email, or crypto wallet across ClickHouse, DNS, Shodan InternetDB (4.3B IPv4), IPinfo/ipwho.is GeoIP, AbuseIPDB, GreyNoise, VirusTotal v3, AlienVault OTX, and ICANN RDAP with 24-hour Upstash Redis caching.
-              </p>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  openEnrich(lookupInput);
-                }}
-                className="flex gap-2"
-              >
-                <input
-                  value={lookupInput}
-                  onChange={(e) => setLookupInput(e.target.value)}
-                  placeholder="Enter indicator (e.g. 185.220.101.1, evil-domain.xyz, CVE-2024-3400, SHA256...)"
-                  className={`flex-1 px-3.5 py-2.5 text-sm rounded border font-mono ${inputCls}`}
-                />
-                <button
-                  type="submit"
-                  className="px-5 py-2.5 rounded bg-teal-600 hover:bg-teal-500 text-white text-sm font-semibold"
+            <div className="space-y-5 max-w-5xl">
+              <div className={`p-6 rounded-lg border space-y-4 ${card}`}>
+                <h2 className="font-display text-lg font-semibold">
+                  Live 10-Source Federated Indicator Investigation
+                </h2>
+                <p className="text-sm text-slate-400">
+                  Inspect any IPv4, IPv6, domain, URL, SHA-256, MD5, SHA-1, CVE, email, or crypto wallet across ClickHouse, DNS, Shodan InternetDB (4.3B IPv4), IPinfo/ipwho.is GeoIP, AbuseIPDB, GreyNoise, VirusTotal v3, AlienVault OTX, CIRCL Hashlookup (300M+), and ICANN RDAP with 24-hour Upstash Redis caching.
+                </p>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    openEnrich(lookupInput);
+                  }}
+                  className="flex gap-2"
                 >
-                  Run 9-Source Lookup
-                </button>
-              </form>
-              <div className="flex flex-wrap gap-2 text-xs">
-                <span className="text-slate-400">Quick live tests:</span>
-                {["1.1.1.1", "185.220.101.1", "45.155.205.233", "ubldigital.com"].map((sample) => (
+                  <input
+                    value={lookupInput}
+                    onChange={(e) => setLookupInput(e.target.value)}
+                    placeholder="Enter indicator (e.g. 185.220.101.1, 45.155.205.233, ubldigital.com, 1.1.1.1)..."
+                    className={`flex-1 px-3.5 py-2.5 text-sm rounded border font-mono ${inputCls}`}
+                  />
                   <button
-                    key={sample}
-                    onClick={() => {
-                      setLookupInput(sample);
-                      openEnrich(sample);
-                    }}
-                    className="px-2.5 py-1 rounded border border-slate-700 hover:border-teal-500 font-mono"
+                    type="submit"
+                    disabled={dossierLoading}
+                    className="px-5 py-2.5 rounded bg-teal-600 hover:bg-teal-500 disabled:opacity-50 text-white text-sm font-semibold"
                   >
-                    {sample}
+                    {dossierLoading ? "Enriching..." : "Run Live Lookup"}
                   </button>
-                ))}
+                </form>
+                <div className="flex flex-wrap gap-2 text-xs">
+                  <span className="text-slate-400">Quick live tests:</span>
+                  {["185.220.101.1", "45.155.205.233", "1.1.1.1", "ubldigital.com"].map((sample) => (
+                    <button
+                      key={sample}
+                      onClick={() => {
+                        setLookupInput(sample);
+                        openEnrich(sample);
+                      }}
+                      className="px-2.5 py-1 rounded border border-slate-700 hover:border-teal-500 font-mono"
+                    >
+                      {sample}
+                    </button>
+                  ))}
+                </div>
               </div>
+
+              {dossierLoading && (
+                <div className={`p-8 rounded-lg border text-center space-y-2 ${card}`}>
+                  <div className="w-7 h-7 border-2 border-teal-400 border-t-transparent rounded-full animate-spin mx-auto" />
+                  <div className="text-sm text-slate-300">Querying 10 live intelligence sources in parallel...</div>
+                </div>
+              )}
+
+              {dossier && !dossierLoading && (
+                <div className={`p-6 rounded-lg border space-y-4 ${card}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
+                    <div>
+                      <div className="text-xs uppercase tracking-wider text-teal-400 font-semibold">Live Forensic Verdict</div>
+                      <div className="font-mono text-lg font-bold break-all mt-0.5">{dossier.ioc_value}</div>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="px-3 py-1 rounded border border-teal-500/40 bg-teal-500/10 font-mono text-sm font-bold">
+                        Score: {dossier.risk_score}/100 ({dossier.verdict})
+                      </span>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+                    <div className="p-3 rounded bg-slate-950/70 border border-slate-800">
+                      <div className="text-slate-400">GeoIP & ASN</div>
+                      <div className="font-semibold mt-1">{dossier.geoip?.country} · {dossier.geoip?.asn}</div>
+                      <div className="text-slate-400 truncate mt-0.5">{dossier.geoip?.org}</div>
+                    </div>
+                    <div className="p-3 rounded bg-slate-950/70 border border-slate-800">
+                      <div className="text-slate-400">VirusTotal v3</div>
+                      <div className="font-mono text-base font-bold mt-1">{dossier.virustotal?.malicious ?? 0}/{dossier.virustotal?.total_engines ?? 0}</div>
+                      <div className="text-slate-400">{dossier.virustotal?.status}</div>
+                    </div>
+                    <div className="p-3 rounded bg-slate-950/70 border border-slate-800">
+                      <div className="text-slate-400">AbuseIPDB</div>
+                      <div className="font-mono text-base font-bold mt-1">{dossier.abuseipdb?.abuse_score ?? 0}%</div>
+                      <div className="text-slate-400">{dossier.abuseipdb?.total_reports ?? 0} reports</div>
+                    </div>
+                    <div className="p-3 rounded bg-slate-950/70 border border-slate-800">
+                      <div className="text-slate-400">Shodan & OTX</div>
+                      <div className="font-mono text-xs font-semibold mt-1">
+                        Ports: {dossier.shodan?.ports?.length ? dossier.shodan.ports.slice(0, 5).join(",") : "None"}
+                      </div>
+                      <div className="text-slate-400 mt-0.5">OTX Pulses: {dossier.otx?.pulse_count ?? 0}</div>
+                    </div>
+                  </div>
+                  <ul className="list-disc pl-5 text-xs text-slate-300 space-y-1">
+                    {(dossier.reasons || []).map((r, i) => (
+                      <li key={i}>{r}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
           )}
 

@@ -1,5 +1,5 @@
 """Read-only inventory accounting. Does not assert maliciousness."""
-TARGET = 5_000_000
+TARGET = 3_000_000
 TYPES = {"ipv4", "ipv6", "domain", "url", "md5", "sha1", "sha256",
          "email", "crypto", "ssl_hash", "ja3", "jarm"}
 
@@ -7,7 +7,7 @@ TYPES = {"ipv4", "ipv6", "domain", "url", "md5", "sha1", "sha256",
 def inventory_sql(where=""):
     return f"""
     SELECT ioc_type, count() AS stored,
-           uniqExactIf(clean, lower(clean) NOT IN ('','n/a','unknown','null','none','-')) AS distinct_values
+           uniqIf(clean, lower(clean) NOT IN ('','n/a','unknown','null','none','-')) AS distinct_values
     FROM (
       SELECT ioc_type, if(ioc_type IN ('domain','md5','sha1','sha256','ssl_hash'),
              lower(trimBoth(ioc_value)), trimBoth(ioc_value)) AS clean

@@ -1,3 +1,4 @@
+import asyncio
 import json
 import uuid
 from quality import inventory_sql, summarize
@@ -89,15 +90,17 @@ async def stats(scope: str = Query("all", pattern="^(all|global|pakistan)$")):
         return cached
 
     where = "" if scope == "all" else f"WHERE scope = {sql_quote(scope)}"
-    by_type = await ch_query_json(inventory_sql(where))
+    by_type, by_sector, by_source, by_scope, apt_cnt, cve_cnt, adv_cnt, feeds = await asyncio.gather(
+        ch_query_json(inventory_sql(where)),
+        ch_query_json(f"SELECT sector, count() AS c FROM pakintel.iocs {where} GROUP BY sector ORDER BY c DESC"),
+        ch_query_json(f"SELECT source, count() AS c FROM pakintel.iocs {where} GROUP BY source ORDER BY c DESC LIMIT 12"),
+        ch_query_json("SELECT scope, count() AS c FROM pakintel.iocs GROUP BY scope"),
+        ch_query_json("SELECT uniq(apt_id) AS c FROM pakintel.apt_groups"),
+        ch_query_json("SELECT uniq(cve_id) AS c FROM pakintel.cves"),
+        ch_query_json("SELECT uniq(advisory_id) AS c FROM pakintel.advisories"),
+        ch_query_json("SELECT feed_name, ioc_type_scope, records_loaded, duration_sec, status, run_at FROM pakintel.feed_runs ORDER BY run_at DESC LIMIT 15"),
+    )
     inventory = summarize(by_type)
-    by_sector = await ch_query_json(f"SELECT sector, count() AS c FROM pakintel.iocs {where} GROUP BY sector ORDER BY c DESC")
-    by_source = await ch_query_json(f"SELECT source, count() AS c FROM pakintel.iocs {where} GROUP BY source ORDER BY c DESC LIMIT 12")
-    by_scope = await ch_query_json("SELECT scope, count() AS c FROM pakintel.iocs GROUP BY scope")
-    apt_cnt = await ch_query_json("SELECT count() AS c FROM pakintel.apt_groups")
-    cve_cnt = await ch_query_json("SELECT count() AS c FROM pakintel.cves")
-    adv_cnt = await ch_query_json("SELECT count() AS c FROM pakintel.advisories")
-    feeds = await ch_query_json("SELECT feed_name, ioc_type_scope, records_loaded, duration_sec, status, run_at FROM pakintel.feed_runs ORDER BY run_at DESC LIMIT 15")
 
     data = {
         "scope": scope,
@@ -149,12 +152,14 @@ async def list_iocs(
     where = ("WHERE " + " AND ".join(conds)) if conds else ""
     offset = (page - 1) * limit
 
-    count_rows = await ch_query_json(f"SELECT count() AS c FROM pakintel.iocs {where}")
-    total = int(count_rows[0]["c"]) if count_rows else 0
-    rows = await ch_query_json(
-        f"SELECT ioc_value, ioc_type, source, malware_family, threat_type, apt_group, sector, scope, confidence, tlp, tags, first_seen, last_seen "
-        f"FROM pakintel.iocs {where} ORDER BY last_seen DESC LIMIT {limit} OFFSET {offset}"
+    count_rows, rows = await asyncio.gather(
+        ch_query_json(f"SELECT count() AS c FROM pakintel.iocs {where}"),
+        ch_query_json(
+            f"SELECT ioc_value, ioc_type, source, malware_family, threat_type, apt_group, sector, scope, confidence, tlp, tags, first_seen, last_seen "
+            f"FROM pakintel.iocs {where} ORDER BY (source != 'VirusShare Archive') DESC, confidence DESC, last_seen DESC LIMIT {limit} OFFSET {offset}"
+        ),
     )
+    total = int(count_rows[0]["c"]) if count_rows else 0
     return {"total": total, "page": page, "limit": limit, "items": rows}
 
 
@@ -209,12 +214,16 @@ async def list_apts(scope: str = "all", q: str = ""):
         qv = sql_quote(q.strip())
         conds.append(f"(positionCaseInsensitive(name, {qv}) > 0 OR positionCaseInsensitive(aliases, {qv}) > 0 OR positionCaseInsensitive(target_sectors, {qv}) > 0)")
     where = ("WHERE " + " AND ".join(conds)) if conds else ""
-    rows = await ch_query_json(f"SELECT * FROM pakintel.apt_groups FINAL {where} ORDER BY target_scope DESC, ioc_count DESC LIMIT 200")
+    rows = await ch_query_json(
+        f"SELECT apt_id, name, aliases, origin_country, target_scope, target_sectors, techniques_json, substring(description, 1, 320) AS description, ioc_count, last_updated "
+        f"FROM pakintel.apt_groups FINAL {where} ORDER BY target_scope DESC, ioc_count DESC LIMIT 120"
+    )
     for r in rows:
         try:
-            r["techniques"] = json.loads(r.get("techniques_json") or "[]")
+            r["techniques"] = json.loads(r.get("techniques_json") or "[]")[:12]
         except Exception:
             r["techniques"] = []
+        r.pop("techniques_json", None)
     return {"total": len(rows), "items": rows}
 
 
